@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ANTINOISE — Active Noise Cancellation</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080b10;
+    --surface: #0d1219;
+    --border: #1a2535;
+    --accent: #00e5ff;
+    --accent2: #ff1744;
+    --accent3: #76ff03;
+    --text: #c8d6e5;
+    --muted: #4a6080;
+    --glow: rgba(0,229,255,0.15);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: 
+      repeating-linear-gradient(0deg, transparent, transparent 40px, rgba(0,229,255,0.015) 40px, rgba(0,229,255,0.015) 41px),
+      repeating-linear-gradient(90deg, transparent, transparent 40px, rgba(0,229,255,0.015) 40px, rgba(0,229,255,0.015) 41px);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 48px;
+  }
+
+  .logo-block { }
+
+  .logo {
+    font-size: 48px;
+    font-weight: 700;
+    letter-spacing: 8px;
+    color: var(--accent);
+    text-shadow: 0 0 30px rgba(0,229,255,0.5), 0 0 60px rgba(0,229,255,0.2);
+    line-height: 1;
+  }
+
+  .logo span { color: var(--accent2); }
+
+  .tagline {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-top: 6px;
+  }
+
+  .status-panel {
+    text-align: right;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    margin-right: 6px;
+    vertical-align: middle;
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+
+  .status-dot.active {
+    background: var(--accent3);
+    box-shadow: 0 0 8px var(--accent3), 0 0 16px rgba(118,255,3,0.4);
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+
+  .status-dot.error { background: var(--accent2); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  /* Oscilloscope */
+  .scope-container {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 24px;
+    margin-bottom: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .scope-container::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, rgba(0,229,255,0.03) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .scope-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .scope-label .freq-display {
+    color: var(--accent);
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 120px;
+    border-radius: 2px;
+    background: #040608;
+    border: 1px solid rgba(0,229,255,0.08);
+  }
+
+  .scope-grid {
+    position: relative;
+  }
+
+  /* Controls */
+  .controls-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .control-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px;
+    transition: border-color 0.2s;
+  }
+
+  .control-card:hover {
+    border-color: rgba(0,229,255,0.3);
+  }
+
+  .control-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: block;
+  }
+
+  .control-value {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 28px;
+    color: var(--accent);
+    display: block;
+    margin-bottom: 12px;
+    text-shadow: 0 0 12px rgba(0,229,255,0.4);
+  }
+
+  .slider-track {
+    width: 100%;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 3px;
+    background: var(--border);
+    outline: none;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+
+  .slider-track::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 8px rgba(0,229,255,0.6);
+    transition: transform 0.1s;
+  }
+
+  .slider-track::-webkit-slider-thumb:hover {
+    transform: scale(1.3);
+  }
+
+  /* Main button */
+  .btn-main {
+    width: 100%;
+    height: 72px;
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 4px;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.2s;
+    margin-bottom: 24px;
+  }
+
+  .btn-main::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .btn-main:hover::before { opacity: 0.08; }
+  .btn-main:active::before { opacity: 0.15; }
+
+  .btn-main.active {
+    border-color: var(--accent2);
+    color: var(--accent2);
+    box-shadow: 0 0 20px rgba(255,23,68,0.2), inset 0 0 20px rgba(255,23,68,0.05);
+  }
+
+  .btn-main.active::before { background: var(--accent2); }
+
+  .btn-text { position: relative; z-index: 1; }
+
+  /* Metrics row */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px;
+    text-align: center;
+  }
+
+  .metric-val {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 22px;
+    color: var(--accent3);
+    display: block;
+    text-shadow: 0 0 10px rgba(118,255,3,0.3);
+  }
+
+  .metric-lbl {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-top: 4px;
+  }
+
+  /* Warning */
+  .warning {
+    background: rgba(255,160,0,0.08);
+    border: 1px solid rgba(255,160,0,0.25);
+    border-radius: 4px;
+    padding: 16px 20px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: rgba(255,200,80,0.8);
+    line-height: 1.8;
+    margin-bottom: 24px;
+  }
+
+  .warning strong {
+    color: rgba(255,200,80,1);
+    letter-spacing: 2px;
+  }
+
+  /* Log */
+  .log {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    min-height: 80px;
+    max-height: 120px;
+    overflow-y: auto;
+    line-height: 1.9;
+  }
+
+  .log-entry { display: block; }
+  .log-entry .ts { color: rgba(0,229,255,0.4); margin-right: 8px; }
+  .log-entry.ok .msg { color: var(--accent3); }
+  .log-entry.err .msg { color: var(--accent2); }
+  .log-entry.info .msg { color: var(--text); }
+
+  /* VU Meter */
+  .vu-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .vu-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px;
+  }
+
+  .vu-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  .vu-bar-bg {
+    height: 10px;
+    background: rgba(255,255,255,0.04);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-bottom: 6px;
+  }
+
+  .vu-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.05s;
+  }
+
+  .vu-in .vu-bar-fill { background: linear-gradient(90deg, var(--accent3), var(--accent)); }
+  .vu-out .vu-bar-fill { background: linear-gradient(90deg, var(--accent2), #ff6d00); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <div class="logo-block">
+      <div class="logo">ANTI<span>NOISE</span></div>
+      <div class="tagline">Active Noise Cancellation Engine v1.0</div>
+    </div>
+    <div class="status-panel">
+      <div><span class="status-dot" id="statusDot"></span><span id="statusText">OFFLINE</span></div>
+      <div style="margin-top:8px;color:#2a3a50">CTX LATENCY: <span id="ctxLatency">—</span></div>
+      <div style="margin-top:4px;color:#2a3a50">SAMPLE RATE: <span id="sampleRate">—</span></div>
+    </div>
+  </div>
+
+  <div class="warning">
+    <strong>⚠ NOTICE:</strong> USE HEADPHONES for best results. Speaker playback may cause feedback loops.
+    ANC is most effective on low-frequency constant noise (fans, HVAC, hum).
+    Browser latency (~10–50ms) limits high-frequency cancellation.
+  </div>
+
+  <!-- Oscilloscope: Input -->
+  <div class="scope-container">
+    <div class="scope-label">
+      <span>▶ INPUT WAVEFORM — AMBIENT</span>
+      <span class="freq-display" id="freqDisplay">DOMINANT: — Hz</span>
+    </div>
+    <div class="scope-grid">
+      <canvas id="inputCanvas"></canvas>
+    </div>
+  </div>
+
+  <!-- Oscilloscope: Anti-phase output -->
+  <div class="scope-container">
+    <div class="scope-label">
+      <span>▶ OUTPUT WAVEFORM — ANTI-PHASE (INVERTED × 180°)</span>
+      <span class="freq-display" id="reductionDisplay">REDUCTION: — dB</span>
+    </div>
+    <div class="scope-grid">
+      <canvas id="outputCanvas"></canvas>
+    </div>
+  </div>
+
+  <!-- VU Meters -->
+  <div class="vu-row">
+    <div class="vu-card vu-in">
+      <div class="vu-label">INPUT LEVEL</div>
+      <div class="vu-bar-bg"><div class="vu-bar-fill" id="vuIn"></div></div>
+    </div>
+    <div class="vu-card vu-out">
+      <div class="vu-label">OUTPUT LEVEL</div>
+      <div class="vu-bar-bg"><div class="vu-bar-fill" id="vuOut"></div></div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls-grid">
+    <div class="control-card">
+      <span class="control-label">Inversion Gain</span>
+      <span class="control-value" id="gainVal">1.00×</span>
+      <input type="range" class="slider-track" id="gainSlider" min="0.1" max="2.0" step="0.05" value="1.0">
+    </div>
+    <div class="control-card">
+      <span class="control-label">Latency Compensation</span>
+      <span class="control-value" id="latencyVal">0 ms</span>
+      <input type="range" class="slider-track" id="latencySlider" min="0" max="50" step="1" value="0">
+    </div>
+    <div class="control-card">
+      <span class="control-label">Lowpass Filter</span>
+      <span class="control-value" id="filterVal">OFF</span>
+      <input type="range" class="slider-track" id="filterSlider" min="0" max="2000" step="50" value="0">
+    </div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics-row">
+    <div class="metric">
+      <span class="metric-val" id="mRms">0.00</span>
+      <div class="metric-lbl">RMS Level</div>
+    </div>
+    <div class="metric">
+      <span class="metric-val" id="mPeak">0.00</span>
+      <div class="metric-lbl">Peak</div>
+    </div>
+    <div class="metric">
+      <span class="metric-val" id="mFreq">0 Hz</span>
+      <div class="metric-lbl">Dom. Freq</div>
+    </div>
+    <div class="metric">
+      <span class="metric-val" id="mReduction">0 dB</span>
+      <div class="metric-lbl">Est. Cancel</div>
+    </div>
+  </div>
+
+  <!-- Main Button -->
+  <button class="btn-main" id="mainBtn" onclick="toggleANC()">
+    <span class="btn-text">▶ ACTIVATE NOISE CANCELLATION</span>
+  </button>
+
+  <!-- Log -->
+  <div class="log" id="logPanel"></div>
+
+</div>
+
+<script>
+// ===== STATE =====
+let audioCtx = null;
+let micStream = null;
+let sourceNode = null;
+let processorNode = null;
+let gainNode = null;
+let filterNode = null;
+let analyserIn = null;
+let analyserOut = null;
+let delayNode = null;
+let isActive = false;
+let animFrame = null;
+
+// ===== CONTROLS =====
+const gainSlider = document.getElementById('gainSlider');
+const latencySlider = document.getElementById('latencySlider');
+const filterSlider = document.getElementById('filterSlider');
+const gainVal = document.getElementById('gainVal');
+const latencyVal = document.getElementById('latencyVal');
+const filterVal = document.getElementById('filterVal');
+
+gainSlider.addEventListener('input', () => {
+  gainVal.textContent = parseFloat(gainSlider.value).toFixed(2) + '×';
+  if (gainNode) gainNode.gain.value = -parseFloat(gainSlider.value);
+});
+
+latencySlider.addEventListener('input', () => {
+  latencyVal.textContent = latencySlider.value + ' ms';
+  if (delayNode) delayNode.delayTime.value = parseInt(latencySlider.value) / 1000;
+});
+
+filterSlider.addEventListener('input', () => {
+  const v = parseInt(filterSlider.value);
+  filterVal.textContent = v === 0 ? 'OFF' : v + ' Hz';
+  if (filterNode) {
+    if (v === 0) {
+      filterNode.frequency.value = 22000;
+    } else {
+      filterNode.frequency.value = v;
+    }
+  }
+});
+
+// ===== LOG =====
+function log(msg, type = 'info') {
+  const panel = document.getElementById('logPanel');
+  const now = new Date();
+  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  const entry = document.createElement('span');
+  entry.className = `log-entry ${type}`;
+  entry.innerHTML = `<span class="ts">[${ts}]</span><span class="msg">${msg}</span>`;
+  panel.appendChild(entry);
+  panel.scrollTop = panel.scrollHeight;
+}
+
+// ===== STATUS =====
+function setStatus(text, state) {
+  document.getElementById('statusText').textContent = text;
+  const dot = document.getElementById('statusDot');
+  dot.className = 'status-dot ' + (state || '');
+}
+
+// ===== CANVAS SETUP =====
+function setupCanvas(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  return ctx;
+}
+
+const inputCanvas = document.getElementById('inputCanvas');
+const outputCanvas = document.getElementById('outputCanvas');
+let ctxIn, ctxOut;
+
+window.addEventListener('resize', () => {
+  if (ctxIn) ctxIn = setupCanvas(inputCanvas);
+  if (ctxOut) ctxOut = setupCanvas(outputCanvas);
+});
+
+function drawWaveform(ctx, analyser, color, invert) {
+  const canvas = ctx.canvas;
+  const w = canvas.getBoundingClientRect().width;
+  const h = canvas.getBoundingClientRect().height;
+  const bufLen = analyser.frequencyBinCount;
+  const dataArr = new Float32Array(bufLen);
+  analyser.getFloatTimeDomainData(dataArr);
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#040608';
+  ctx.fillRect(0, 0, w, h);
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(0,229,255,0.04)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = (h / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  // Center line
+  ctx.strokeStyle = 'rgba(0,229,255,0.1)';
+  ctx.beginPath();
+  ctx.moveTo(0, h / 2);
+  ctx.lineTo(w, h / 2);
+  ctx.stroke();
+
+  // Waveform
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.shadowBlur = 6;
+  ctx.shadowColor = color;
+  ctx.beginPath();
+
+  const sliceWidth = w / bufLen;
+  let x = 0;
+  for (let i = 0; i < bufLen; i++) {
+    let v = invert ? -dataArr[i] : dataArr[i];
+    const y = (h / 2) + (v * h * 0.4);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+    x += sliceWidth;
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+// ===== DOMINANT FREQUENCY =====
+function getDominantFreq(analyser, sampleRate) {
+  const bufLen = analyser.frequencyBinCount;
+  const freqData = new Uint8Array(bufLen);
+  analyser.getByteFrequencyData(freqData);
+  let maxVal = 0, maxIdx = 0;
+  for (let i = 1; i < bufLen; i++) {
+    if (freqData[i] > maxVal) { maxVal = freqData[i]; maxIdx = i; }
+  }
+  return Math.round(maxIdx * sampleRate / (2 * bufLen));
+}
+
+// ===== RMS =====
+function getRMS(analyser) {
+  const buf = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatTimeDomainData(buf);
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+  return Math.sqrt(sum / buf.length);
+}
+
+function getPeak(analyser) {
+  const buf = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatTimeDomainData(buf);
+  let max = 0;
+  for (let i = 0; i < buf.length; i++) max = Math.max(max, Math.abs(buf[i]));
+  return max;
+}
+
+// ===== ANIMATION LOOP =====
+function renderLoop() {
+  if (!isActive || !analyserIn) return;
+
+  drawWaveform(ctxIn, analyserIn, '#00e5ff', false);
+  drawWaveform(ctxOut, analyserOut, '#ff1744', true);
+
+  const sr = audioCtx.sampleRate;
+  const domFreq = getDominantFreq(analyserIn, sr);
+  const rms = getRMS(analyserIn);
+  const peak = getPeak(analyserIn);
+
+  // VU meters
+  document.getElementById('vuIn').style.width = Math.min(100, rms * 400) + '%';
+  document.getElementById('vuOut').style.width = Math.min(100, rms * 400 * parseFloat(gainSlider.value)) + '%';
+
+  // Metrics
+  document.getElementById('mRms').textContent = rms.toFixed(3);
+  document.getElementById('mPeak').textContent = peak.toFixed(3);
+  document.getElementById('mFreq').textContent = domFreq + ' Hz';
+
+  // Estimated cancellation (theoretical: perfect inversion = infinite dB, practical based on gain proximity to 1)
+  const g = parseFloat(gainSlider.value);
+  const theoreticalCancel = g > 0 ? -20 * Math.log10(Math.abs(1 - g) + 0.001) : 0;
+  const estCancel = Math.min(40, Math.round(theoreticalCancel));
+  document.getElementById('mReduction').textContent = estCancel + ' dB';
+  document.getElementById('reductionDisplay').textContent = `REDUCTION: ~${estCancel} dB`;
+  document.getElementById('freqDisplay').textContent = `DOMINANT: ${domFreq} Hz`;
+
+  animFrame = requestAnimationFrame(renderLoop);
+}
+
+// ===== IDLE CANVAS =====
+function drawIdleCanvas(canvas, color) {
+  const ctx = setupCanvas(canvas);
+  const w = canvas.getBoundingClientRect().width;
+  const h = canvas.getBoundingClientRect().height;
+  ctx.fillStyle = '#040608';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(0,229,255,0.05)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    ctx.beginPath(); ctx.moveTo(0, h/4*i); ctx.lineTo(w, h/4*i); ctx.stroke();
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 8]);
+  ctx.beginPath(); ctx.moveTo(0, h/2); ctx.lineTo(w, h/2); ctx.stroke();
+  ctx.setLineDash([]);
+  return ctx;
+}
+
+// ===== MAIN TOGGLE =====
+async function toggleANC() {
+  if (isActive) {
+    stopANC();
+  } else {
+    await startANC();
+  }
+}
+
+async function startANC() {
+  const btn = document.getElementById('mainBtn');
+  btn.disabled = true;
+  log('Requesting microphone access...', 'info');
+
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        latency: 0
+      }
+    });
+
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({
+      latencyHint: 'interactive',
+      sampleRate: 44100
+    });
+
+    log('AudioContext created @ ' + audioCtx.sampleRate + ' Hz', 'ok');
+    document.getElementById('sampleRate').textContent = audioCtx.sampleRate + ' Hz';
+    document.getElementById('ctxLatency').textContent = Math.round(audioCtx.baseLatency * 1000) + ' ms';
+
+    // Source
+    sourceNode = audioCtx.createMediaStreamSource(micStream);
+
+    // Analyser IN
+    analyserIn = audioCtx.createAnalyser();
+    analyserIn.fftSize = 2048;
+    analyserIn.smoothingTimeConstant = 0.3;
+
+    // Gain node for inversion (gain = -1)
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = -parseFloat(gainSlider.value);
+
+    // Delay node for latency compensation
+    delayNode = audioCtx.createDelay(0.1);
+    delayNode.delayTime.value = parseInt(latencySlider.value) / 1000;
+
+    // Low-pass filter
+    filterNode = audioCtx.createBiquadFilter();
+    filterNode.type = 'lowpass';
+    const fv = parseInt(filterSlider.value);
+    filterNode.frequency.value = fv === 0 ? 22000 : fv;
+
+    // Analyser OUT
+    analyserOut = audioCtx.createAnalyser();
+    analyserOut.fftSize = 2048;
+    analyserOut.smoothingTimeConstant = 0.3;
+
+    // Graph: mic → analyserIn → gainNode(-1) → delay → filter → analyserOut → output
+    sourceNode.connect(analyserIn);
+    analyserIn.connect(gainNode);
+    gainNode.connect(delayNode);
+    delayNode.connect(filterNode);
+    filterNode.connect(analyserOut);
+    analyserOut.connect(audioCtx.destination);
+
+    // Canvas setup
+    ctxIn = setupCanvas(inputCanvas);
+    ctxOut = setupCanvas(outputCanvas);
+
+    isActive = true;
+    setStatus('ACTIVE', 'active');
+    btn.classList.add('active');
+    btn.querySelector('.btn-text').textContent = '■ DEACTIVATE NOISE CANCELLATION';
+    btn.disabled = false;
+
+    log('Anti-phase inversion ACTIVE — Gain: ' + gainSlider.value + '× inverted', 'ok');
+    log('Signal path: MIC → INVERT → DELAY → FILTER → SPEAKER', 'info');
+
+    renderLoop();
+
+  } catch (err) {
+    log('ERROR: ' + err.message, 'err');
+    setStatus('ERROR', 'error');
+    btn.disabled = false;
+    console.error(err);
+  }
+}
+
+function stopANC() {
+  if (animFrame) cancelAnimationFrame(animFrame);
+
+  if (processorNode) { processorNode.disconnect(); processorNode = null; }
+  if (gainNode) { gainNode.disconnect(); gainNode = null; }
+  if (filterNode) { filterNode.disconnect(); filterNode = null; }
+  if (delayNode) { delayNode.disconnect(); delayNode = null; }
+  if (analyserIn) { analyserIn.disconnect(); analyserIn = null; }
+  if (analyserOut) { analyserOut.disconnect(); analyserOut = null; }
+  if (sourceNode) { sourceNode.disconnect(); sourceNode = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+
+  isActive = false;
+  setStatus('OFFLINE', '');
+
+  const btn = document.getElementById('mainBtn');
+  btn.classList.remove('active');
+  btn.querySelector('.btn-text').textContent = '▶ ACTIVATE NOISE CANCELLATION';
+
+  // Reset displays
+  document.getElementById('vuIn').style.width = '0%';
+  document.getElementById('vuOut').style.width = '0%';
+  document.getElementById('mRms').textContent = '0.00';
+  document.getElementById('mPeak').textContent = '0.00';
+  document.getElementById('mFreq').textContent = '0 Hz';
+  document.getElementById('mReduction').textContent = '0 dB';
+  document.getElementById('freqDisplay').textContent = 'DOMINANT: — Hz';
+  document.getElementById('reductionDisplay').textContent = 'REDUCTION: — dB';
+  document.getElementById('ctxLatency').textContent = '—';
+  document.getElementById('sampleRate').textContent = '—';
+
+  // Draw idle canvases
+  drawIdleCanvas(inputCanvas, 'rgba(0,229,255,0.15)');
+  drawIdleCanvas(outputCanvas, 'rgba(255,23,68,0.15)');
+
+  log('Noise cancellation STOPPED. All nodes disconnected.', 'info');
+}
+
+// Initial idle state
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    drawIdleCanvas(inputCanvas, 'rgba(0,229,255,0.15)');
+    drawIdleCanvas(outputCanvas, 'rgba(255,23,68,0.15)');
+    log('ANTINOISE engine ready. Click ACTIVATE to begin.', 'info');
+    log('TIP: Use headphones to prevent feedback. Best for low-freq noise.', 'info');
+  }, 100);
+});
+</script>
+</body>
+</html>
